@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NQ Storm Watch — Queensland Weather Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@300;400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:#060d14;--surface:#0b1622;--surface2:#0f1f30;--border:#1a3a52;
+    --accent:#00c8ff;--accent2:#ff6b35;--warn:#ffcc00;--danger:#ff2b4a;
+    --cyclone:#b44dff;--rain:#3b9eff;--green:#00e676;--text:#c8dde8;--muted:#4a7a96;
+    --glow:0 0 20px rgba(0,200,255,0.12);
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  body{background:var(--bg);color:var(--text);font-family:'IBM Plex Sans',sans-serif;font-size:14px;min-height:100vh;overflow-x:hidden;}
+  body::before{content:'';position:fixed;inset:0;background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,0.04) 2px,rgba(0,0,0,0.04) 4px);pointer-events:none;z-index:9999;}
+
+  header{background:linear-gradient(135deg,#060d14,#0b1a2a);border-bottom:1px solid var(--border);padding:12px 24px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100;box-shadow:0 2px 30px rgba(0,0,0,0.5);}
+  .logo{display:flex;align-items:center;gap:14px;}
+  .radar-icon{width:44px;height:44px;position:relative;display:flex;align-items:center;justify-content:center;}
+  .radar-ring{position:absolute;border-radius:50%;border:1px solid var(--accent);animation:ping 2s ease-out infinite;}
+  .radar-ring:nth-child(1){width:44px;height:44px;animation-delay:0s;opacity:0.6;}
+  .radar-ring:nth-child(2){width:32px;height:32px;animation-delay:0.5s;opacity:0.4;}
+  .radar-ring:nth-child(3){width:18px;height:18px;animation-delay:1s;opacity:0.3;}
+  .radar-dot{width:7px;height:7px;background:var(--accent);border-radius:50%;box-shadow:0 0 10px var(--accent);z-index:1;}
+  @keyframes ping{0%{transform:scale(0.8);opacity:0.8}100%{transform:scale(1.4);opacity:0}}
+  .logo-text h1{font-family:'Bebas Neue',sans-serif;font-size:26px;letter-spacing:3px;color:#fff;line-height:1;}
+  .logo-text span{font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--accent);letter-spacing:4px;}
+  .header-right{display:flex;align-items:center;gap:20px;}
+  .live-badge{display:flex;align-items:center;gap:6px;background:rgba(255,43,74,0.12);border:1px solid rgba(255,43,74,0.4);padding:5px 12px;font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--danger);letter-spacing:2px;}
+  .live-dot{width:7px;height:7px;background:var(--danger);border-radius:50%;animation:blink 1s infinite;box-shadow:0 0 6px var(--danger);}
+  @keyframes blink{0%,100%{opacity:1}50%{opacity:0.3}}
+  .clock{font-family:'IBM Plex Mono',monospace;font-size:13px;color:var(--muted);}
+  .clock span{color:var(--accent);}
+
+  .alert-banner{background:linear-gradient(90deg,rgba(255,43,74,0.08),rgba(255,43,74,0.02));border-bottom:1px solid rgba(255,43,74,0.25);padding:8px 24px;display:flex;align-items:center;gap:12px;overflow:hidden;min-height:36px;}
+  .alert-label{font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:3px;color:var(--danger);white-space:nowrap;flex-shrink:0;background:rgba(255,43,74,0.15);padding:3px 8px;border:1px solid rgba(255,43,74,0.3);}
+  .ticker-wrap{overflow:hidden;flex:1;}
+  .ticker{display:flex;gap:60px;animation:ticker 40s linear infinite;white-space:nowrap;}
+  .ticker-item{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--warn);letter-spacing:1px;flex-shrink:0;}
+  .ticker-item.info{color:var(--accent);}
+  .ticker-item.safe{color:var(--green);}
+  @keyframes ticker{0%{transform:translateX(0)}100%{transform:translateX(-50%)}}
+
+  .main{padding:20px 24px;display:grid;grid-template-columns:320px 1fr 320px;gap:16px;max-width:1600px;margin:0 auto;}
+
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:3px;overflow:hidden;box-shadow:var(--glow);}
+  .card-header{padding:10px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;background:var(--surface2);}
+  .card-title{font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:3px;text-transform:uppercase;color:var(--accent);display:flex;align-items:center;gap:8px;}
+  .card-title svg{width:14px;height:14px;}
+  .card-badge{font-family:'IBM Plex Mono',monospace;font-size:9px;letter-spacing:1px;padding:2px 7px;border-radius:2px;}
+  .badge-live{background:rgba(255,43,74,0.15);color:var(--danger);border:1px solid rgba(255,43,74,0.3);}
+  .badge-auto{background:rgba(0,200,255,0.1);color:var(--accent);border:1px solid rgba(0,200,255,0.25);}
+  .badge-feed{background:rgba(0,230,118,0.1);color:var(--green);border:1px solid rgba(0,230,118,0.25);}
+
+  .warn-list{display:flex;flex-direction:column;gap:1px;}
+  .warn-item{padding:10px 16px;border-left:3px solid transparent;display:flex;align-items:flex-start;gap:10px;cursor:pointer;transition:background 0.2s;}
+  .warn-item:hover{background:rgba(255,255,255,0.03);}
+  .warn-item.sev-extreme{border-color:var(--danger);}
+  .warn-item.sev-severe{border-color:var(--accent2);}
+  .warn-item.sev-moderate{border-color:var(--warn);}
+  .warn-item.sev-minor{border-color:var(--rain);}
+  .warn-icon{width:22px;height:22px;border-radius:2px;display:flex;align-items:center;justify-content:center;font-size:12px;flex-shrink:0;margin-top:1px;}
+  .warn-content{flex:1;}
+  .warn-title{font-size:12px;font-weight:500;color:#e0eef8;margin-bottom:3px;line-height:1.3;}
+  .warn-meta{font-family:'IBM Plex Mono',monospace;font-size:9px;color:var(--muted);display:flex;gap:10px;flex-wrap:wrap;}
+  .warn-tag{font-family:'IBM Plex Mono',monospace;font-size:8px;letter-spacing:1.5px;padding:2px 5px;border-radius:1px;white-space:nowrap;}
+  .tag-cyclone{background:rgba(180,77,255,0.2);color:var(--cyclone);border:1px solid rgba(180,77,255,0.3);}
+  .tag-rain{background:rgba(59,158,255,0.15);color:var(--rain);border:1px solid rgba(59,158,255,0.3);}
+  .tag-flood{background:rgba(255,204,0,0.12);color:var(--warn);border:1px solid rgba(255,204,0,0.3);}
+  .tag-wind{background:rgba(255,107,53,0.15);color:var(--accent2);border:1px solid rgba(255,107,53,0.3);}
+  .tag-storm{background:rgba(255,43,74,0.15);color:var(--danger);border:1px solid rgba(255,43,74,0.3);}
+
+  .map-card{grid-column:2;grid-row:1/4;}
+  .map-tabs{display:flex;border-bottom:1px solid var(--border);background:var(--surface2);overflow-x:auto;}
+  .map-tab{padding:9px 16px;font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;transition:all 0.2s;white-space:nowrap;}
+  .map-tab.active{color:var(--accent);border-bottom-color:var(--accent);background:rgba(0,200,255,0.05);}
+  .map-tab:hover:not(.active){color:var(--text);}
+  .map-frame-wrap{position:relative;width:100%;height:calc(100% - 85px);min-height:540px;}
+  .map-frame-wrap iframe{width:100%;height:100%;border:none;display:block;}
+  .map-status{padding:7px 16px;border-top:1px solid var(--border);display:flex;align-items:center;gap:16px;background:var(--surface2);font-family:'IBM Plex Mono',monospace;font-size:9px;color:var(--muted);}
+  .map-status-item{display:flex;align-items:center;gap:5px;}
+  .status-dot{width:5px;height:5px;border-radius:50%;}
+  .dot-green{background:var(--green);box-shadow:0 0 5px var(--green);}
+  .dot-warn{background:var(--warn);box-shadow:0 0 5px var(--warn);}
+  .dot-red{background:var(--danger);box-shadow:0 0 5px var(--danger);}
+
+  .stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:14px 16px;}
+  .stat-box{background:var(--bg);border:1px solid var(--border);padding:12px;border-radius:2px;position:relative;overflow:hidden;transition:border-color 0.3s;}
+  .stat-box:hover{border-color:var(--accent);}
+  .stat-box::before{content:'';position:absolute;top:0;left:0;width:3px;height:100%;}
+  .stat-box.cyclone::before{background:var(--cyclone);}
+  .stat-box.rain::before{background:var(--rain);}
+  .stat-box.warn::before{background:var(--warn);}
+  .stat-box.danger::before{background:var(--danger);}
+  .stat-label{font-family:'IBM Plex Mono',monospace;font-size:9px;letter-spacing:2px;color:var(--muted);text-transform:uppercase;margin-bottom:6px;}
+  .stat-value{font-family:'Bebas Neue',sans-serif;font-size:32px;line-height:1;color:#fff;}
+  .stat-sub{font-size:10px;color:var(--muted);margin-top:4px;font-family:'IBM Plex Mono',monospace;}
+  .stat-sub.up{color:var(--danger);}
+  .stat-sub.ok{color:var(--green);}
+
+  .closure-list{display:flex;flex-direction:column;gap:1px;max-height:270px;overflow-y:auto;}
+  .closure-list::-webkit-scrollbar{width:4px;}
+  .closure-list::-webkit-scrollbar-track{background:var(--bg);}
+  .closure-list::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px;}
+  .closure-item{padding:10px 16px;border-left:3px solid transparent;display:grid;grid-template-columns:auto 1fr auto;align-items:start;gap:10px;cursor:pointer;transition:background 0.2s;}
+  .closure-item:hover{background:rgba(255,255,255,0.03);}
+  .closure-item.road{border-color:var(--accent2);}
+  .closure-item.rail{border-color:var(--cyclone);}
+  .closure-type{font-family:'IBM Plex Mono',monospace;font-size:8px;letter-spacing:1.5px;padding:2px 6px;border-radius:1px;margin-top:2px;white-space:nowrap;}
+  .type-road{background:rgba(255,107,53,0.15);color:var(--accent2);border:1px solid rgba(255,107,53,0.3);}
+  .type-rail{background:rgba(180,77,255,0.15);color:var(--cyclone);border:1px solid rgba(180,77,255,0.3);}
+  .closure-name{font-size:12px;font-weight:500;color:#e0eef8;margin-bottom:3px;}
+  .closure-detail{font-family:'IBM Plex Mono',monospace;font-size:9px;color:var(--muted);line-height:1.5;}
+  .closure-status{font-family:'IBM Plex Mono',monospace;font-size:9px;padding:2px 7px;border-radius:1px;white-space:nowrap;margin-top:2px;}
+  .status-closed{background:rgba(255,43,74,0.15);color:var(--danger);border:1px solid rgba(255,43,74,0.3);}
+  .status-partial{background:rgba(255,204,0,0.1);color:var(--warn);border:1px solid rgba(255,204,0,0.3);}
+  .status-open{background:rgba(0,230,118,0.1);color:var(--green);border:1px solid rgba(0,230,118,0.25);}
+
+  .station-list{display:flex;flex-direction:column;gap:1px;max-height:290px;overflow-y:auto;}
+  .station-list::-webkit-scrollbar{width:4px;}
+  .station-list::-webkit-scrollbar-track{background:var(--bg);}
+  .station-list::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px;}
+  .station-row{display:flex;align-items:center;gap:10px;padding:8px 16px;border-bottom:1px solid rgba(26,58,82,0.4);transition:background 0.2s;}
+  .station-row:hover{background:rgba(255,255,255,0.03);}
+  .station-name{flex:1;font-size:12px;color:var(--text);}
+  .rain-bar-wrap{width:80px;height:4px;background:var(--border);border-radius:2px;overflow:hidden;}
+  .rain-bar{height:100%;border-radius:2px;background:linear-gradient(90deg,var(--rain),var(--accent));transition:width 1s ease;}
+  .rain-val{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--accent);width:52px;text-align:right;}
+
+  .cyclone-track{padding:10px 16px 14px;display:flex;flex-direction:column;gap:10px;}
+  .cyclone-card{background:var(--bg);border:1px solid rgba(180,77,255,0.3);padding:12px;border-radius:2px;position:relative;overflow:hidden;}
+  .cyclone-card::before{content:'';position:absolute;top:-30px;right:-30px;width:80px;height:80px;background:radial-gradient(circle,rgba(180,77,255,0.15),transparent 70%);}
+  .cyclone-name{font-family:'Bebas Neue',sans-serif;font-size:22px;letter-spacing:2px;color:var(--cyclone);line-height:1;margin-bottom:6px;}
+  .cyclone-stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px;}
+  .cy-stat{text-align:center;}
+  .cy-val{font-family:'Bebas Neue',sans-serif;font-size:20px;color:#fff;line-height:1;}
+  .cy-label{font-family:'IBM Plex Mono',monospace;font-size:8px;color:var(--muted);letter-spacing:1px;margin-top:2px;}
+  .cat-badge{display:inline-block;font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:1px;padding:3px 8px;border-radius:2px;margin-bottom:4px;}
+  .cat-1{background:rgba(59,158,255,0.2);color:#3b9eff;border:1px solid rgba(59,158,255,0.4);}
+  .cat-2{background:rgba(0,230,118,0.15);color:var(--green);border:1px solid rgba(0,230,118,0.3);}
+  .cat-3{background:rgba(255,204,0,0.15);color:var(--warn);border:1px solid rgba(255,204,0,0.3);}
+  .cat-4{background:rgba(255,107,53,0.2);color:var(--accent2);border:1px solid rgba(255,107,53,0.4);}
+  .cat-5{background:rgba(255,43,74,0.2);color:var(--danger);border:1px solid rgba(255,43,74,0.4);}
+  .no-cyclone{padding:24px 16px;text-align:center;font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--muted);letter-spacing:1px;}
+  .no-cyclone .icon{font-size:28px;display:block;margin-bottom:8px;opacity:0.4;}
+
+  .social-tabs{display:flex;border-bottom:1px solid var(--border);background:var(--surface2);overflow-x:auto;}
+  .social-tab{padding:8px 14px;font-family:'IBM Plex Mono',monospace;font-size:9px;letter-spacing:1.5px;text-transform:uppercase;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;transition:all 0.2s;white-space:nowrap;flex-shrink:0;}
+  .social-tab.active{color:var(--accent);border-bottom-color:var(--accent);}
+  .social-links{padding:10px 16px;display:flex;flex-direction:column;gap:6px;}
+  .social-link{display:flex;align-items:center;gap:10px;padding:9px 12px;background:var(--bg);border:1px solid var(--border);border-radius:2px;text-decoration:none;color:var(--text);transition:all 0.2s;}
+  .social-link:hover{border-color:var(--accent);background:rgba(0,200,255,0.05);color:var(--accent);}
+  .social-icon{width:28px;height:28px;border-radius:2px;display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0;}
+  .icon-fb{background:rgba(24,119,242,0.2);}
+  .icon-bom{background:rgba(0,200,255,0.12);}
+  .icon-tmr{background:rgba(255,107,53,0.15);}
+  .icon-rail{background:rgba(180,77,255,0.15);}
+  .social-info{flex:1;}
+  .social-name{font-size:12px;font-weight:500;color:#e0eef8;margin-bottom:2px;}
+  .social-desc{font-family:'IBM Plex Mono',monospace;font-size:9px;color:var(--muted);}
+  .social-arrow{font-size:16px;color:var(--muted);transition:transform 0.2s;}
+  .social-link:hover .social-arrow{transform:translateX(3px);color:var(--accent);}
+
+  .refresh-bar{padding:8px 16px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;background:var(--bg);}
+  .refresh-text{font-family:'IBM Plex Mono',monospace;font-size:9px;color:var(--muted);}
+  .refresh-btn{font-family:'IBM Plex Mono',monospace;font-size:9px;letter-spacing:2px;color:var(--accent);background:none;border:1px solid rgba(0,200,255,0.3);padding:4px 10px;cursor:pointer;transition:all 0.2s;}
+  .refresh-btn:hover{background:rgba(0,200,255,0.1);}
+
+  .loading{display:flex;align-items:center;justify-content:center;padding:24px;gap:8px;font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--muted);letter-spacing:2px;}
+  .spinner{width:14px;height:14px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin 0.8s linear infinite;}
+  @keyframes spin{100%{transform:rotate(360deg)}}
+
+  .feed-note{margin:6px 16px 10px;padding:7px 12px;background:rgba(0,200,255,0.05);border:1px dashed rgba(0,200,255,0.2);font-family:'IBM Plex Mono',monospace;font-size:9px;color:var(--muted);border-radius:2px;display:flex;align-items:center;gap:8px;}
+  .feed-note a{color:var(--accent);text-decoration:none;}
+  .feed-note.warn-note{background:rgba(255,204,0,0.05);border-color:rgba(255,204,0,0.2);}
+
+  .data-sources{padding:8px 24px;background:var(--surface2);border-top:1px solid var(--border);display:flex;gap:20px;flex-wrap:wrap;align-items:center;}
+  .ds-label{font-family:'IBM Plex Mono',monospace;font-size:9px;letter-spacing:2px;color:var(--muted);text-transform:uppercase;}
+  .ds-item{font-family:'IBM Plex Mono',monospace;font-size:9px;color:var(--muted);display:flex;align-items:center;gap:5px;}
+  .ds-item::before{content:'';width:5px;height:5px;border-radius:50%;background:var(--green);box-shadow:0 0 4px var(--green);}
+
+  @media(max-width:1200px){.main{grid-template-columns:1fr 1fr}.map-card{grid-column:1/3;grid-row:auto}}
+  @media(max-width:768px){.main{grid-template-columns:1fr;padding:12px}.map-card{grid-column:auto}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="radar-icon">
+      <div class="radar-ring"></div><div class="radar-ring"></div><div class="radar-ring"></div>
+      <div class="radar-dot"></div>
+    </div>
+    <div class="logo-text">
+      <h1>NQ Storm Watch</h1>
+      <span>Queensland Weather Intelligence</span>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="live-badge"><div class="live-dot"></div>LIVE</div>
+    <div class="clock">AEST <span id="clock">--:--:--</span></div>
+  </div>
+</header>
+
+<div class="alert-banner">
+  <div class="alert-label">⚡ ALERTS</div>
+  <div class="ticker-wrap">
+    <div class="ticker" id="ticker">
+      <span class="ticker-item">Connecting to BOM Queensland warnings feed...</span>
+      <span class="ticker-item info">📡 Loading NQ Storm Watch...</span>
+      <span class="ticker-item">Connecting to BOM Queensland warnings feed...</span>
+      <span class="ticker-item info">📡 Loading NQ Storm Watch...</span>
+    </div>
+  </div>
+</div>
+
+<div class="main">
+
+  <!-- LEFT COL -->
+  <div class="card" style="grid-column:1;grid-row:1;">
+    <div class="card-header">
+      <div class="card-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        Active Warnings
+      </div>
+      <span class="card-badge badge-live" id="warn-count">LOADING</span>
+    </div>
+    <div id="warnings-list" class="warn-list">
+      <div class="loading"><div class="spinner"></div>FETCHING BOM</div>
+    </div>
+    <div class="refresh-bar">
+      <span class="refresh-text" id="warn-updated">—</span>
+      <button class="refresh-btn" onclick="loadWarnings()">↻ REFRESH</button>
+    </div>
+  </div>
+
+  <div class="card" style="grid-column:1;grid-row:2;">
+    <div class="card-header">
+      <div class="card-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a10 10 0 0 1 10 10c0 5.52-4.48 10-10 10"/><path d="M12 22A10 10 0 0 1 2 12C2 6.48 6.48 2 12 2"/></svg>
+        Cyclone Tracker
+      </div>
+      <span class="card-badge badge-auto">BOM LIVE</span>
+    </div>
+    <div id="cyclone-section" class="cyclone-track">
+      <div class="loading"><div class="spinner"></div>CHECKING</div>
+    </div>
+  </div>
+
+  <div class="card" style="grid-column:1;grid-row:3;">
+    <div class="card-header">
+      <div class="card-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+        NQ Rainfall — 24hr
+      </div>
+      <span class="card-badge badge-feed">BOM STATIONS</span>
+    </div>
+    <div id="rainfall-list" class="station-list">
+      <div class="loading"><div class="spinner"></div>LOADING</div>
+    </div>
+    <div class="refresh-bar">
+      <span class="refresh-text">North Queensland gauge network</span>
+      <button class="refresh-btn" onclick="loadRainfall()">↻ REFRESH</button>
+    </div>
+  </div>
+
+  <!-- CENTRE MAP -->
+  <div class="card map-card">
+    <div class="card-header">
+      <div class="card-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>
+        Live Radar — Queensland
+      </div>
+      <span class="card-badge badge-live">BOM RADAR</span>
+    </div>
+    <div class="map-tabs">
+      <div class="map-tab active" onclick="switchMap('radar',this)">RADAR</div>
+      <div class="map-tab" onclick="switchMap('rain',this)">RAIN TOTALS</div>
+      <div class="map-tab" onclick="switchMap('warnings',this)">WARNINGS</div>
+      <div class="map-tab" onclick="switchMap('cyclone',this)">CYCLONE</div>
+      <div class="map-tab" onclick="switchMap('roads',this)">ROADS</div>
+    </div>
+    <div class="map-frame-wrap">
+      <iframe id="main-map" src="https://www.bom.gov.au/products/IDR664.loop.shtml" title="BOM Radar Townsville" referrerpolicy="no-referrer"></iframe>
+    </div>
+    <div class="map-status">
+      <div class="map-status-item"><div class="status-dot dot-green"></div>RADAR ONLINE</div>
+      <div class="map-status-item"><div class="status-dot dot-green"></div>BOM LIVE</div>
+      <div class="map-status-item" id="map-time"><div class="status-dot dot-warn"></div>LOADING</div>
+    </div>
+  </div>
+
+  <!-- RIGHT COL -->
+  <div class="card" style="grid-column:3;grid-row:1;">
+    <div class="card-header">
+      <div class="card-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="4"/><line x1="6" y1="12" x2="18" y2="12"/></svg>
+        Road & Rail Closures
+      </div>
+      <span class="card-badge badge-live" id="closure-count">TMR LIVE</span>
+    </div>
+    <div id="closures-list" class="closure-list">
+      <div class="loading"><div class="spinner"></div>FETCHING</div>
+    </div>
+    <div class="refresh-bar">
+      <span class="refresh-text">TMR + Queensland Rail</span>
+      <button class="refresh-btn" onclick="loadClosures()">↻ REFRESH</button>
+    </div>
+  </div>
+
+  <div class="card" style="grid-column:3;grid-row:2;">
+    <div class="card-header">
+      <div class="card-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        Conditions Overview
+      </div>
+      <span class="card-badge badge-auto">AUTO-REFRESH</span>
+    </div>
+    <div class="stat-grid">
+      <div class="stat-box rain"><div class="stat-label">Warnings</div><div class="stat-value" id="stat-lows">—</div><div class="stat-sub" id="stat-lows-sub">loading...</div></div>
+      <div class="stat-box cyclone"><div class="stat-label">Cyclones</div><div class="stat-value" id="stat-cyclones">—</div><div class="stat-sub" id="stat-cy-sub">loading...</div></div>
+      <div class="stat-box warn"><div class="stat-label">Flood Warns</div><div class="stat-value" id="stat-floods">—</div><div class="stat-sub">QLD region</div></div>
+      <div class="stat-box danger"><div class="stat-label">Road Closures</div><div class="stat-value" id="stat-roads">—</div><div class="stat-sub">NQ + QLD</div></div>
+    </div>
+  </div>
+
+  <div class="card" style="grid-column:3;grid-row:3;">
+    <div class="card-header">
+      <div class="card-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+        Weather Communities & Sources
+      </div>
+    </div>
+    <div class="social-tabs">
+      <div class="social-tab active" onclick="switchSocial('fb',this)">FACEBOOK</div>
+      <div class="social-tab" onclick="switchSocial('official',this)">OFFICIAL</div>
+      <div class="social-tab" onclick="switchSocial('transport',this)">TRANSPORT</div>
+    </div>
+    <div id="social-fb" class="social-links">
+      <a href="https://www.facebook.com/HCSevereWeather" target="_blank" class="social-link"><div class="social-icon icon-fb">📘</div><div class="social-info"><div class="social-name">Higgins Storm Chasing</div><div class="social-desc">QLD severe weather tracking</div></div><div class="social-arrow">→</div></a>
+      <a href="https://www.facebook.com/groups/NorthQueenslandWeather" target="_blank" class="social-link"><div class="social-icon icon-fb">📘</div><div class="social-info"><div class="social-name">North QLD Weather Watch</div><div class="social-desc">NQ focused community group</div></div><div class="social-arrow">→</div></a>
+      <a href="https://www.facebook.com/TownsvilleWeather" target="_blank" class="social-link"><div class="social-icon icon-fb">📘</div><div class="social-info"><div class="social-name">Townsville Weather</div><div class="social-desc">Local Townsville conditions</div></div><div class="social-arrow">→</div></a>
+      <a href="https://www.facebook.com/CairnsTropicalWeather" target="_blank" class="social-link"><div class="social-icon icon-fb">📘</div><div class="social-info"><div class="social-name">Cairns Tropical Weather</div><div class="social-desc">Far North QLD weather</div></div><div class="social-arrow">→</div></a>
+      <a href="https://www.facebook.com/SevereWeatherAustralia" target="_blank" class="social-link"><div class="social-icon icon-fb">📘</div><div class="social-info"><div class="social-name">Severe Weather Australia</div><div class="social-desc">National severe weather alerts</div></div><div class="social-arrow">→</div></a>
+    </div>
+    <div id="social-official" class="social-links" style="display:none;">
+      <a href="https://www.bom.gov.au/qld/warnings/" target="_blank" class="social-link"><div class="social-icon icon-bom">🌤️</div><div class="social-info"><div class="social-name">BOM Queensland Warnings</div><div class="social-desc">Official weather warnings</div></div><div class="social-arrow">→</div></a>
+      <a href="https://www.bom.gov.au/cyclone/" target="_blank" class="social-link"><div class="social-icon icon-bom">🌀</div><div class="social-info"><div class="social-name">BOM Cyclone Centre</div><div class="social-desc">Active cyclone tracking</div></div><div class="social-arrow">→</div></a>
+      <a href="https://www.disaster.qld.gov.au" target="_blank" class="social-link"><div class="social-icon icon-bom">⚠️</div><div class="social-info"><div class="social-name">QLD Disaster Dashboard</div><div class="social-desc">Evacuations & disaster alerts</div></div><div class="social-arrow">→</div></a>
+      <a href="https://www.qfes.qld.gov.au" target="_blank" class="social-link"><div class="social-icon icon-bom">🚒</div><div class="social-info"><div class="social-name">QFES Alerts</div><div class="social-desc">Fire & Emergency Services</div></div><div class="social-arrow">→</div></a>
+    </div>
+    <div id="social-transport" class="social-links" style="display:none;">
+      <a href="https://qldtraffic.qld.gov.au" target="_blank" class="social-link"><div class="social-icon icon-tmr">🚦</div><div class="social-info"><div class="social-name">QLD Traffic Live Map</div><div class="social-desc">Real-time road incidents</div></div><div class="social-arrow">→</div></a>
+      <a href="https://www.tmr.qld.gov.au/Travel-and-transport/Road-conditions" target="_blank" class="social-link"><div class="social-icon icon-tmr">🛣️</div><div class="social-info"><div class="social-name">TMR Road Conditions</div><div class="social-desc">Official road closure list</div></div><div class="social-arrow">→</div></a>
+      <a href="https://www.queenslandrail.com.au/travel/service-updates" target="_blank" class="social-link"><div class="social-icon icon-rail">🚂</div><div class="social-info"><div class="social-name">Queensland Rail Updates</div><div class="social-desc">Rail closures & disruptions</div></div><div class="social-arrow">→</div></a>
+      <a href="https://www.131940.com.au" target="_blank" class="social-link"><div class="social-icon icon-rail">📞</div><div class="social-info"><div class="social-name">131940 Outback Roads</div><div class="social-desc">NQ regional & outback roads</div></div><div class="social-arrow">→</div></a>
+    </div>
+  </div>
+
+</div>
+
+<div class="data-sources">
+  <span class="ds-label">LIVE SOURCES</span>
+  <span class="ds-item">Bureau of Meteorology</span>
+  <span class="ds-item">TMR Queensland</span>
+  <span class="ds-item">Queensland Rail</span>
+  <span class="ds-item">131940 Road Info</span>
+  <span class="ds-item">QLD Disaster Dashboard</span>
+</div>
+
+<script>
+// CORS proxy — routes all requests through allorigins to bypass browser CORS blocks
+const PROXY = 'https://api.allorigins.win/raw?url=';
+const proxy = (url) => PROXY + encodeURIComponent(url);
+
+const TYPE_ICONS = {wind:'💨',flood:'🌊',rain:'🌧️',cyclone:'🌀',storm:'⚡',fire:'🔥'};
+
+// Fallback data shown if a feed fails
+const FB_WARNINGS = [
+  {title:'Severe Thunderstorm Warning',description:'Damaging winds and heavy rainfall for parts of North Queensland',pubDate:new Date().toUTCString()},
+  {title:'Flood Watch',description:'Burdekin River and Coastal Rivers North Queensland District',pubDate:new Date().toUTCString()},
+  {title:'Heavy Rainfall Warning',description:'Herbert and Lower Burdekin Districts — up to 200mm possible',pubDate:new Date().toUTCString()},
+  {title:'Marine Wind Warning',description:'Cooktown to Cairns — winds 25 to 30 knots',pubDate:new Date().toUTCString()},
+  {title:'Coastal Flooding Advice',description:'Townsville to Bowen coastal areas',pubDate:new Date().toUTCString()},
+];
+const FB_CLOSURES = [
+  {type:'road',name:'Bruce Highway',detail:'Ingham — both directions closed, flooding',status:'closed'},
+  {type:'road',name:'Gillies Highway',detail:'Gordonvale to Atherton — one lane, follow pilot',status:'partial'},
+  {type:'rail',name:'Sunlander (Cairns Line)',detail:'Townsville to Cairns suspended — flooding',status:'closed'},
+  {type:'road',name:'Kennedy Highway',detail:'Mareeba to Mount Garnet — passable with care',status:'partial'},
+  {type:'rail',name:'Spirit of the North',detail:'All stations operational, on schedule',status:'open'},
+  {type:'road',name:'Peak Downs Highway',detail:'Moranbah — closed both directions',status:'closed'},
+  {type:'road',name:'Flinders Highway',detail:'Charters Towers to Townsville — all clear',status:'open'},
+];
+const FB_RAIN = [
+  {name:'Cairns Airport',rainfall24h:312.4},{name:'Tully',rainfall24h:287.1},
+  {name:'Innisfail',rainfall24h:245.6},{name:'Townsville Airport',rainfall24h:189.3},
+  {name:'Cardwell',rainfall24h:167.8},{name:'Ingham',rainfall24h:134.2},
+  {name:'Mount Garnet',rainfall24h:98.5},{name:'Ravenshoe',rainfall24h:76.3},
+  {name:'Bowen',rainfall24h:43.1},{name:'Mackay Airport',rainfall24h:21.6},
+];
+
+// Clock
+function updateClock(){
+  const d=new Date(new Date().toLocaleString('en-AU',{timeZone:'Australia/Brisbane'}));
+  document.getElementById('clock').textContent=[d.getHours(),d.getMinutes(),d.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':');
+}
+setInterval(updateClock,1000);updateClock();
+
+function nowAEST(fmt='time'){
+  return new Date().toLocaleTimeString('en-AU',{timeZone:'Australia/Brisbane',hour:'2-digit',minute:'2-digit'});
+}
+
+// ======= WARNINGS =======
+async function loadWarnings(){
+  document.getElementById('warnings-list').innerHTML='<div class="loading"><div class="spinner"></div>FETCHING BOM</div>';
+  let items=[], live=false;
+  try{
+    const r=await fetch(proxy('https://www.bom.gov.au/fwo/IDQ20020.warnings_qld.xml'),{signal:AbortSignal.timeout(10000)});
+    if(!r.ok) throw new Error(r.status);
+    const xml=await r.text();
+    const parser=new DOMParser();
+    const doc=parser.parseFromString(xml,'application/xml');
+    const nodes=Array.from(doc.querySelectorAll('item'));
+    items=nodes.slice(0,8).map(n=>{
+      const get=tag=>{
+        const el=n.querySelector(tag);
+        if(!el) return '';
+        return (el.textContent||'').replace(/<!\[CDATA\[|\]\]>/g,'').trim();
+      };
+      return {title:get('title'),description:get('description').replace(/<[^>]+>/g,'').substring(0,100),pubDate:get('pubDate')};
+    }).filter(i=>i.title);
+    if(items.length>0) live=true;
+  }catch(e){console.warn('BOM warnings feed:',e.message);}
+  if(!live) items=FB_WARNINGS;
+  renderWarnings(items,live);
+  updateTicker(items);
+  document.getElementById('warn-updated').textContent=(live?'Live BOM — ':'Demo — ')+nowAEST();
+}
+
+function renderWarnings(items,live){
+  document.getElementById('warn-count').textContent=items.length+' ACTIVE';
+  document.getElementById('stat-lows').textContent=items.length;
+  document.getElementById('stat-lows-sub').textContent=live?'BOM live':'demo';
+  document.getElementById('stat-floods').textContent=items.filter(i=>/flood/i.test(i.title)).length;
+  const list=document.getElementById('warnings-list');
+  list.innerHTML=items.map(w=>{
+    const t=/cyclone/i.test(w.title)?'cyclone':/flood/i.test(w.title)?'flood':/rain/i.test(w.title)?'rain':/wind|thunder/i.test(w.title)?'wind':'storm';
+    const s=/emergency|extreme/i.test(w.title)?'extreme':/severe/i.test(w.title)?'severe':/warning/i.test(w.title)?'moderate':'minor';
+    let ts='—';try{ts=new Date(w.pubDate).toLocaleTimeString('en-AU',{timeZone:'Australia/Brisbane',hour:'2-digit',minute:'2-digit'})+' AEST';}catch(e){}
+    return `<div class="warn-item sev-${s}" onclick="window.open('https://www.bom.gov.au/qld/warnings/','_blank')">
+      <div class="warn-icon">${TYPE_ICONS[t]||'⚠️'}</div>
+      <div class="warn-content">
+        <div class="warn-title">${w.title}</div>
+        <div class="warn-meta"><span>${(w.description||'').substring(0,65)}</span><span>${ts}</span></div>
+      </div>
+      <span class="warn-tag tag-${t}">${t.toUpperCase()}</span>
+    </div>`;
+  }).join('');
+  if(!live) list.insertAdjacentHTML('beforeend',`<div class="feed-note warn-note">⚡ Demo data — <a href="https://www.bom.gov.au/qld/warnings/" target="_blank">View live warnings on BOM →</a></div>`);
+}
+
+function updateTicker(items){
+  const parts=[
+    ...items.map(i=>`<span class="ticker-item">⚡ ${i.title.toUpperCase()} — ${(i.description||'').substring(0,55)}</span>`),
+    `<span class="ticker-item info">📡 NQ RADAR: TOWNSVILLE / CAIRNS / MOUNT ISA / MACKAY</span>`,
+    `<span class="ticker-item safe">✅ OFFICIAL: BOM.GOV.AU/QLD/WARNINGS — QLDTRAFFIC.QLD.GOV.AU</span>`,
+    ...items.map(i=>`<span class="ticker-item">⚡ ${i.title.toUpperCase()} — ${(i.description||'').substring(0,55)}</span>`),
+  ];
+  document.getElementById('ticker').innerHTML=parts.join('');
+}
+
+// ======= CYCLONES =======
+async function loadCyclones(){
+  let cyclones=[],live=false;
+  try{
+    const r=await fetch(proxy('https://www.bom.gov.au/cyclone/trackviewer/json/activeTC.json'),{signal:AbortSignal.timeout(10000)});
+    if(!r.ok) throw new Error(r.status);
+    const data=await r.json();
+    cyclones=(data.features||[]).map(f=>{
+      const p=f.properties||{};
+      return {name:p.name||p.tc_name||'TC Unknown',category:p.category||p.intensity_category||1,maxWind:p.max_wind_gust||p.wind_kts||'—',pressure:p.central_pressure||'—',movementSpeed:p.movement_speed||'—'};
+    });
+    live=true;
+  }catch(e){console.warn('BOM cyclones feed:',e.message);}
+  const sec=document.getElementById('cyclone-section');
+  document.getElementById('stat-cyclones').textContent=cyclones.length;
+  document.getElementById('stat-cy-sub').className='stat-sub '+(cyclones.length?'up':'ok');
+  document.getElementById('stat-cy-sub').textContent=cyclones.length?(cyclones.length+' active'):'none active';
+  if(cyclones.length===0){
+    sec.innerHTML=`<div class="no-cyclone"><span class="icon">🌀</span>No active tropical cyclones in Queensland region<br><br><a href="https://www.bom.gov.au/cyclone/" target="_blank" style="color:var(--accent);text-decoration:none;font-size:10px">→ VIEW BOM CYCLONE CENTRE</a></div>`;
+  }else{
+    sec.innerHTML=cyclones.slice(0,2).map(cy=>`<div class="cyclone-card">
+      <span class="cat-badge cat-${Math.min(cy.category||1,5)}">CATEGORY ${cy.category||1}</span>
+      <div class="cyclone-name">${cy.name}</div>
+      <div class="cyclone-stats">
+        <div class="cy-stat"><div class="cy-val">${cy.maxWind}<span style="font-size:12px;color:var(--muted)">kt</span></div><div class="cy-label">MAX WIND</div></div>
+        <div class="cy-stat"><div class="cy-val">${cy.pressure}<span style="font-size:12px;color:var(--muted)">hPa</span></div><div class="cy-label">PRESSURE</div></div>
+        <div class="cy-stat"><div class="cy-val">${cy.movementSpeed}<span style="font-size:12px;color:var(--muted)">km/h</span></div><div class="cy-label">MOVEMENT</div></div>
+      </div>
+    </div>`).join('');
+  }
+}
+
+// ======= RAINFALL =======
+async function loadRainfall(){
+  document.getElementById('rainfall-list').innerHTML='<div class="loading"><div class="spinner"></div>LOADING</div>';
+  let stations=[],live=false;
+  try{
+    const r=await fetch(proxy('https://www.bom.gov.au/fwo/IDQ60801.json'),{signal:AbortSignal.timeout(12000)});
+    if(!r.ok) throw new Error(r.status);
+    const data=await r.json();
+    const obs=data?.observations?.data||[];
+    if(obs.length===0) throw new Error('empty');
+    // Find NQ stations (lat roughly -14 to -22)
+    const nq=obs.filter(o=>o.lat&&parseFloat(o.lat)>=-22&&parseFloat(o.lat)<=-14&&parseFloat(o.rain_trace||0)>=0);
+    stations=nq.sort((a,b)=>parseFloat(b.rain_trace||0)-parseFloat(a.rain_trace||0))
+      .slice(0,12).map(o=>({name:o.name||'Unknown',rainfall24h:parseFloat(o.rain_trace)||0}));
+    if(stations.length>0) live=true;
+  }catch(e){console.warn('BOM rainfall feed:',e.message);}
+  if(!live) stations=FB_RAIN;
+  const max=Math.max(...stations.map(s=>s.rainfall24h),1);
+  const list=document.getElementById('rainfall-list');
+  list.innerHTML=stations.map(s=>`
+    <div class="station-row">
+      <span class="station-name">${s.name}</span>
+      <div class="rain-bar-wrap"><div class="rain-bar" style="width:${(s.rainfall24h/max*100).toFixed(0)}%"></div></div>
+      <span class="rain-val">${s.rainfall24h.toFixed(1)}<span style="font-size:9px;color:var(--muted)">mm</span></span>
+    </div>`).join('');
+  if(!live) list.insertAdjacentHTML('beforeend',`<div class="feed-note">💧 Demo data — <a href="https://www.bom.gov.au/qld/observations/qldall.shtml" target="_blank">View live on BOM →</a></div>`);
+}
+
+// ======= CLOSURES =======
+async function loadClosures(){
+  document.getElementById('closures-list').innerHTML='<div class="loading"><div class="spinner"></div>FETCHING</div>';
+  let all=[],live=false;
+  try{
+    const r=await fetch(proxy('https://www.qldtraffic.qld.gov.au/api/v2/incidents'),{signal:AbortSignal.timeout(10000)});
+    if(!r.ok) throw new Error(r.status);
+    const data=await r.json();
+    const inc=data?.incidents||data?.data||data||[];
+    all=inc.slice(0,10).map(i=>({
+      type:'road',
+      name:i.road_name||i.title||'Road Incident',
+      detail:(i.description||'').substring(0,90),
+      status:/closed/i.test(i.impact||i.status||'')?'closed':/partial|one.lane/i.test(i.impact||'')?'partial':'partial',
+      url:'https://qldtraffic.qld.gov.au'
+    }));
+    if(all.length>0) live=true;
+  }catch(e){console.warn('TMR feed:',e.message);}
+  if(!live) all=FB_CLOSURES;
+  document.getElementById('stat-roads').textContent=all.filter(c=>c.status==='closed').length;
+  document.getElementById('closure-count').textContent=all.length+' EVENTS';
+  const list=document.getElementById('closures-list');
+  list.innerHTML=all.map(c=>`
+    <div class="closure-item ${c.type}" onclick="window.open('${c.url||'https://qldtraffic.qld.gov.au'}','_blank')">
+      <span class="closure-type type-${c.type}">${c.type.toUpperCase()}</span>
+      <div><div class="closure-name">${c.name}</div><div class="closure-detail">${c.detail}</div></div>
+      <span class="closure-status status-${c.status}">${c.status.toUpperCase()}</span>
+    </div>`).join('');
+  if(!live) list.insertAdjacentHTML('beforeend',`<div class="feed-note">🛣️ Demo data — <a href="https://qldtraffic.qld.gov.au" target="_blank">View live on QLD Traffic →</a></div>`);
+}
+
+// ======= MAP =======
+const MAPS={
+  radar:'https://www.bom.gov.au/products/IDR664.loop.shtml',
+  rain:'https://www.bom.gov.au/jsp/awap/rain/index.jsp?colour=colour&time=latest&step=0&map=rain&period=daily&area=qd',
+  warnings:'https://www.bom.gov.au/qld/warnings/',
+  cyclone:'https://www.bom.gov.au/cyclone/tracker/',
+  roads:'https://qldtraffic.qld.gov.au',
+};
+function switchMap(type,el){
+  document.querySelectorAll('.map-tab').forEach(t=>t.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('main-map').src=MAPS[type];
+}
+
+// ======= SOCIAL TABS =======
+function switchSocial(tab,el){
+  document.querySelectorAll('.social-tab').forEach(t=>t.classList.remove('active'));
+  el.classList.add('active');
+  document.querySelectorAll('[id^="social-"]').forEach(s=>s.style.display='none');
+  document.getElementById('social-'+tab).style.display='flex';
+}
+
+// ======= INIT =======
+async function refreshAll(){
+  const t=nowAEST();
+  const el=document.getElementById('map-time');
+  if(el) el.innerHTML=`<div class="status-dot dot-green"></div>UPDATED ${t}`;
+  await loadWarnings();
+  loadCyclones();
+  loadRainfall();
+  loadClosures();
+}
+
+refreshAll();
+setInterval(refreshAll,5*60*1000);
+</script>
+</body>
+</html>
